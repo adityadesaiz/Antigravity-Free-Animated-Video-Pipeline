@@ -8,10 +8,25 @@ from backend.config import PROJECTS_DIR
 
 logger = logging.getLogger("ImageService")
 
+TARGET_W, TARGET_H = 1080, 1920
+
 class ImageService:
     def __init__(self, model_router: ModelRouter, state_store: StateStore):
         self.model_router = model_router
         self.state_store = state_store
+
+    def _normalize_image(self, file_path):
+        """Cover-fit the image to 1080x1920 — free providers may return
+        smaller sizes, which would otherwise shrink the final video."""
+        from PIL import Image
+        img = Image.open(file_path).convert("RGB")
+        if img.size != (TARGET_W, TARGET_H):
+            scale = max(TARGET_W / img.width, TARGET_H / img.height)
+            nw, nh = round(img.width * scale), round(img.height * scale)
+            img = img.resize((nw, nh), Image.LANCZOS)
+            left, top = (nw - TARGET_W) // 2, (nh - TARGET_H) // 2
+            img = img.crop((left, top, left + TARGET_W, top + TARGET_H))
+        img.save(file_path)
 
     async def run(self, project_id: str) -> bool:
         state = self.state_store.get_project(project_id)
@@ -45,6 +60,7 @@ class ImageService:
             file_path = project_dir / filename
             with open(file_path, "wb") as f:
                 f.write(image_bytes)
+            self._normalize_image(file_path)
 
             # Update scene state
             scene["image_path"] = str(file_path)
@@ -58,7 +74,7 @@ class ImageService:
 
         # Update stage status
         state["stage_status"]["images"] = "completed"
-        state["current_stage"] = "motion"
+        state["current_stage"] = "audio"
         self.state_store.update_project(project_id, state)
         logger.info(f"Image generation stage completed for project {project_id}.")
         return True
@@ -87,6 +103,7 @@ class ImageService:
         file_path = project_dir / filename
         with open(file_path, "wb") as f:
             f.write(image_bytes)
+        self._normalize_image(file_path)
 
         # Update scene details
         scene["image_path"] = str(file_path)

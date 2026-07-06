@@ -36,7 +36,7 @@ RESEARCH_SCHEMA = {
 SYSTEM_INSTRUCTION = """
 You are an expert fact-finding researcher. Your task is to output a comprehensive, verified research summary about the topic.
 Ensure all facts are highly accurate. If you use search grounding, verify details using search results.
-If search results are unavailable, state facts conservatively and flag uncertainty.
+If search results or tools are unavailable, do NOT attempt any tool or function calls — answer directly from your own knowledge, state facts conservatively, and flag uncertainty.
 You must output strict JSON matching the requested schema.
 """
 
@@ -56,26 +56,39 @@ class ResearchService:
         # Construct prompt
         prompt = f"Perform deep historical/factual research on this topic: {topic}"
 
-        # Execute text call with research route
-        response_text, model_used = await self.model_router.call_text_generation(
-            stage="research",
-            prompt=prompt,
-            system_instruction=SYSTEM_INSTRUCTION,
-            response_schema=RESEARCH_SCHEMA
-        )
-
+        # Execute text call with research route; if every model (including the
+        # free keyless fallback) fails, degrade to a topic-only stub so the
+        # rest of the pipeline can still run.
         try:
-            # Parse the JSON response
-            research_data = json.loads(response_text)
-        except json.JSONDecodeError:
-            # Fallback parsing in case model adds surrounding markers
-            logger.warning("Failed to parse direct JSON response. Trying to clean response text.")
-            cleaned = response_text.strip()
-            if cleaned.startswith("```json"):
-                cleaned = cleaned[7:]
-            if cleaned.endswith("```"):
-                cleaned = cleaned[:-3]
-            research_data = json.loads(cleaned.strip())
+            response_text, model_used = await self.model_router.call_text_generation(
+                stage="research",
+                prompt=prompt,
+                system_instruction=SYSTEM_INSTRUCTION,
+                response_schema=RESEARCH_SCHEMA
+            )
+            try:
+                # Parse the JSON response
+                research_data = json.loads(response_text)
+            except json.JSONDecodeError:
+                # Fallback parsing in case model adds surrounding markers
+                logger.warning("Failed to parse direct JSON response. Trying to clean response text.")
+                cleaned = response_text.strip()
+                if cleaned.startswith("```json"):
+                    cleaned = cleaned[7:]
+                if cleaned.endswith("```"):
+                    cleaned = cleaned[:-3]
+                research_data = json.loads(cleaned.strip())
+            if not isinstance(research_data, dict) or not research_data.get("facts"):
+                raise ValueError(f"Research response missing 'facts': {str(research_data)[:200]}")
+        except Exception as e:
+            logger.error(f"All research models failed ({e}). Using offline topic stub.")
+            research_data = {
+                "facts": [topic],
+                "timeline": [],
+                "key_figures": [],
+                "hooks": [f"Here is the untold story of {topic}."]
+            }
+            model_used = "offline-stub"
 
         # Update project state
         state["research_data"] = research_data

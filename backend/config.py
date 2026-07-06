@@ -30,34 +30,35 @@ SCENE_COUNT = int(os.getenv("SCENE_COUNT", "5"))
 
 PORT = int(os.getenv("PORT", "8000"))
 
-# Stage routing tables
+# Stage routing tables.
+# Gemini models are only attempted when GOOGLE_API_KEY is set; the last entry of
+# each text chain (pollinations-text) and the image overflow (pollinations) are
+# free and keyless, so the pipeline works end-to-end with no API keys at all.
 STAGE_ROUTING = {
     "research": [
-        "gemini-2.5-flash",
+        "gemini-2.5-flash",       # search-grounded, free tier
         "gemini-2.5-flash-lite",
-        "gemini-3.1-flash-lite"
+        "gemini-2.0-flash",
+        "pollinations-text"       # free, no key required
     ],
     "script": [
-        # note: claude-sonnet-4-6 added dynamically at runtime if key present
-        "gemini-3-flash",
-        "gemini-3.5-flash",
-        "gemini-3.1-flash-lite",
-        "gemma-4-31b"
+        # note: claude-sonnet-5 added dynamically at runtime if key present
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemma-3-27b-it",
+        "pollinations-text"
     ],
     "image": [
-        "imagen-4-ultra-generate",
-        "imagen-4-generate",
-        "imagen-4-fast-generate"
+        "gemini-2.5-flash-image"  # pollinations overflow handled in router
     ],
     "motion": [
-        "ffmpeg-zoompan" # veo-3-generate added if enabled
+        "ffmpeg-zoompan"
     ],
     "tts": [
         "edge-tts",
-        "gemini-3.1-flash-tts-preview",
         "gemini-2.5-flash-preview-tts"
     ]
 }
 
-# Image overflow limit pooled
-IMAGEN_POOL_LIMIT = 75
+# Daily cap for Google image generations before overflowing to Pollinations
+IMAGEN_POOL_LIMIT = 100

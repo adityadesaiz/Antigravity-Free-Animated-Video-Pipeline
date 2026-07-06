@@ -8,7 +8,8 @@ import edge_tts
 
 from backend.core.model_router import ModelRouter
 from backend.core.state_store import StateStore
-from backend.config import PROJECTS_DIR, DEFAULT_VOICE
+from backend.core.media_tools import get_ffmpeg_exe, get_media_duration
+from backend.config import PROJECTS_DIR, DEFAULT_VOICE, GOOGLE_API_KEY
 
 logger = logging.getLogger("TTSService")
 
@@ -61,7 +62,7 @@ class TTSService:
 
         # Update stage status
         state["stage_status"]["audio"] = "completed"
-        state["current_stage"] = "assembly"
+        state["current_stage"] = "motion"
         self.state_store.update_project(project_id, state)
         logger.info(f"TTS stage completed for project {project_id}.")
         return True
@@ -102,6 +103,11 @@ class TTSService:
 
     async def _synthesize_audio(self, text: str, voice: str, use_gemini_tts: bool, audio_path: Path, srt_path: Path) -> float:
         last_error = None
+        # Gemini TTS is impossible without a key; use the free engines directly
+        if use_gemini_tts and not GOOGLE_API_KEY:
+            logger.info("Gemini TTS requested but no GOOGLE_API_KEY set. Using edge-tts.")
+            use_gemini_tts = False
+
         if use_gemini_tts:
             try:
                 return await self._synthesize_gemini_tts(text, voice, audio_path, srt_path)
@@ -120,16 +126,18 @@ class TTSService:
             try:
                 return await self._synthesize_edge_tts(text, voice, audio_path, srt_path)
             except Exception as e:
-                logger.error(f"edge-tts failed: {e}. Falling back to Gemini TTS.")
+                logger.error(f"edge-tts failed: {e}. Falling back to next engine.")
                 last_error = e
-                try:
-                    return await self._synthesize_gemini_tts(text, voice, audio_path, srt_path)
-                except Exception as e2:
-                    logger.error(f"Gemini TTS failed: {e2}. Falling back to gTTS.")
+                if GOOGLE_API_KEY:
                     try:
-                        return await self._synthesize_gtts(text, voice, audio_path, srt_path)
-                    except Exception as e3:
-                        raise RuntimeError(f"All TTS engines failed. edge-tts err: {last_error} | Gemini err: {e2} | gTTS err: {e3}")
+                        return await self._synthesize_gemini_tts(text, voice, audio_path, srt_path)
+                    except Exception as e2:
+                        logger.error(f"Gemini TTS failed: {e2}. Falling back to gTTS.")
+                        last_error = e2
+                try:
+                    return await self._synthesize_gtts(text, voice, audio_path, srt_path)
+                except Exception as e3:
+                    raise RuntimeError(f"All TTS engines failed. Last err: {last_error} | gTTS err: {e3}")
 
     async def _synthesize_gtts(self, text: str, voice: str, audio_path: Path, srt_path: Path) -> float:
         from gtts import gTTS
@@ -150,10 +158,7 @@ class TTSService:
         if "Swara" in voice or "Madhur" in voice:
             gemini_voice = "Kore"
 
-        model_used = "gemini-3.1-flash-tts-preview"
-        if self.model_router.check_rpd_exhausted(model_used):
-            model_used = "gemini-2.5-flash-preview-tts"
-
+        model_used = "gemini-2.5-flash-preview-tts"
         if self.model_router.check_rpd_exhausted(model_used):
             raise RuntimeError("Gemini TTS models exhausted and cannot take failover.")
 
@@ -170,7 +175,7 @@ class TTSService:
             f.write(audio_bytes)
             
         transcode_cmd = [
-            "ffmpeg", "-y",
+            get_ffmpeg_exe(), "-y",
             "-f", "s16le",
             "-ar", "24000",
             "-ac", "1",
@@ -202,7 +207,8 @@ class TTSService:
 
 
     async def _synthesize_edge_tts(self, text: str, voice: str, audio_path: Path, srt_path: Path) -> float:
-        communicate = edge_tts.Communicate(text, voice)
+        # boundary="WordBoundary" required on edge-tts 7.x for word timings
+        communicate = edge_tts.Communicate(text, voice, boundary="WordBoundary")
         submaker = edge_tts.SubMaker()
         
         audio_data = b""
@@ -250,31 +256,23 @@ class TTSService:
             f.write(srt_content)
 
     async def get_audio_duration(self, file_path: Path) -> float:
-        cmd = [
-            "ffprobe", "-v", "error",
-            "-show_entries", "format=duration",
-            "-of", "default=noprint_wrappers=1:nokey=1",
-            str(file_path)
-        ]
-        process = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        if process.returncode != 0:
-            logger.error(f"ffprobe error: {stderr.decode()}")
-            # Safe default fallback
-            return 5.0
-        try:
-            return float(stdout.decode().strip())
-        except ValueError:
-            return 5.0
+        # Works even without ffprobe on PATH (parses ffmpeg output as fallback)
+        return await get_media_duration(file_path)
 
     async def _generate_karaoke_captions(self, audio_path: Path, ass_path: Path):
-        """Runs faster-whisper to extract word-level timestamps and formats into .ass file."""
+        """Runs faster-whisper to extract word-level timestamps and formats into .ass file.
+
+        Non-fatal: on any failure the caption file keeps the SRT content already
+        written by the TTS engine, which the assembly stage can parse directly.
+        """
+        try:
+            await asyncio.to_thread(self._build_karaoke_ass, audio_path, ass_path)
+        except Exception as e:
+            logger.warning(f"Karaoke caption generation failed ({e}). Keeping plain SRT captions.")
+
+    def _build_karaoke_ass(self, audio_path: Path, ass_path: Path):
         from faster_whisper import WhisperModel
-        
+
         logger.info(f"Extracting word timestamps for {audio_path.name}...")
         # Load model (tiny is fast enough for clean TTS)
         model = WhisperModel("tiny", device="cpu", compute_type="int8")

@@ -140,7 +140,7 @@ export default function SceneEditor({
             <button
               onClick={() => onRegenerateImage(selectedIdx)}
               className="py-3 px-4 rounded-xl border border-slate-800 bg-slate-950/40 hover:bg-slate-800 text-slate-300 font-medium text-xs flex items-center justify-center gap-2 transition-all duration-200"
-              title="Regenerate scene image with Imagen 4/Pollinations"
+              title="Regenerate scene image with Gemini/Pollinations"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Regenerate Image</span>

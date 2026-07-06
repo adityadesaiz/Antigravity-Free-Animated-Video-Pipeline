@@ -19,11 +19,13 @@ graph TD
 
 ### Fallback Routing Table
 
-1. **Research**: `gemini-2.5-flash` + Search Grounding ➡️ `gemini-2.5-flash-lite` + Search Grounding ➡️ `gemini-3.1-flash-lite` (conservative facts)
-2. **Scripting**: Claude 3.5 Sonnet (if `ANTHROPIC_API_KEY` present) ➡️ `gemini-3-flash` ➡️ `gemini-3.5-flash` ➡️ `gemini-3.1-flash-lite` ➡️ `gemma-4-31b`
-3. **Images**: `imagen-4-ultra-generate` ➡️ `imagen-4-generate` ➡️ `imagen-4-fast-generate` ➡️ `Pollinations.ai` (no-key overflow)
-4. **Motion**: FFmpeg Ken Burns zoom/pan engine (zoom-in, zoom-out, pans)
-5. **Voice (TTS)**: `edge-tts` (neural, free) ➡️ `gemini-3.1-flash-tts` ➡️ `gemini-2.5-flash-tts`
+All stages end in a **free, keyless provider**, so the pipeline produces a finished video even with no API keys configured. Gemini models are skipped automatically when `GOOGLE_API_KEY` is not set.
+
+1. **Research**: `gemini-2.5-flash` + Search Grounding ➡️ `gemini-2.5-flash-lite` ➡️ `gemini-2.0-flash` ➡️ `Pollinations.ai` text (free, no key) ➡️ offline topic stub
+2. **Scripting**: Claude Sonnet 5 (if `ANTHROPIC_API_KEY` present) ➡️ `gemini-2.5-flash` ➡️ `gemini-2.5-flash-lite` ➡️ `gemma-3-27b-it` ➡️ `Pollinations.ai` text ➡️ offline template script
+3. **Images**: `gemini-2.5-flash-image` (free tier, 100/day) ➡️ `Pollinations.ai` (free, no key, unlimited overflow)
+4. **Motion**: FFmpeg Ken Burns zoom/pan engine (zoom_in, zoom_out, pan_left, pan_right) + local parallax (rembg + moviepy) — fully local and free
+5. **Voice (TTS)**: `edge-tts` (neural, free, word timings) ➡️ `gemini-2.5-flash-preview-tts` ➡️ `gTTS` (free)
 
 ---
 
@@ -82,11 +84,11 @@ brew install ffmpeg
    ```bash
    pip3 install -r requirements.txt
    ```
-3. Copy `.env.example` to `.env` and set your API keys:
+3. Copy `.env.example` to `.env`:
    ```bash
    cp .env.example .env
    ```
-   Open `.env` and enter your `GOOGLE_API_KEY`. Optionally enter `ANTHROPIC_API_KEY`.
+   **All API keys are optional.** With no keys the pipeline runs entirely on free keyless tools (Pollinations.ai for text + images, edge-tts for voice, local FFmpeg for motion and assembly). Adding a free Google AI Studio `GOOGLE_API_KEY` improves research quality (search grounding) and image quality.
 
 4. Start the FastAPI server:
    ```bash

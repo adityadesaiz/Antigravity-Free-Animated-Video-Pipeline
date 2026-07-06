@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 from datetime import timedelta
 from backend.core.state_store import StateStore
+from backend.core.media_tools import get_ffmpeg_exe
 from backend.config import PROJECTS_DIR
 
 logger = logging.getLogger("AssemblyService")
@@ -14,11 +15,7 @@ class AssemblyService:
         self.state_store = state_store
 
     def _get_ffmpeg_exe(self) -> str:
-        custom_path = "/Users/Aditya/Antigravity/backend/bin/ffmpeg"
-        if os.path.exists(custom_path):
-            return custom_path
-        import imageio_ffmpeg
-        return imageio_ffmpeg.get_ffmpeg_exe()
+        return get_ffmpeg_exe()
 
     async def run(self, project_id: str) -> bool:
         state = self.state_store.get_project(project_id)

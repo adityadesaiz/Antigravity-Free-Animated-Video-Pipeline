@@ -1,69 +1,42 @@
 # Model Quota Limits (based on Google AI Studio Free Tier constraints)
-
-gemini-3.1-flash-lite:
-  rpm: 15
-  tpm: 250000
-  rpd: 500
-
-gemini-3-flash:
-  rpm: 5
-  tpm: 250000
-  rpd: 20
-
-gemini-3.5-flash:
-  rpm: 5
-  tpm: 250000
-  rpd: 20
+# Only real, currently-available models. Keyless providers (pollinations-*)
+# get a conservative RPM to stay polite with the public endpoints.
 
 gemini-2.5-flash:
-  rpm: 5
-  tpm: 250000
-  rpd: 20
-
-gemini-2.5-flash-lite:
   rpm: 10
   tpm: 250000
-  rpd: 20
+  rpd: 250
 
-gemma-4-26b:
+gemini-2.5-flash-lite:
   rpm: 15
-  tpm: 10000000
-  rpd: 1500
-
-gemma-4-31b:
-  rpm: 15
-  tpm: 10000000
-  rpd: 1500
-
-gemini-embedding-2:
-  rpm: 100
-  tpm: 30000
+  tpm: 250000
   rpd: 1000
 
-# Image Models (Daily limits only, no RPM limit)
-imagen-4-ultra-generate:
-  rpm: 1000
-  tpm: 10000000
-  rpd: 25
+gemini-2.0-flash:
+  rpm: 15
+  tpm: 1000000
+  rpd: 200
 
-imagen-4-generate:
-  rpm: 1000
-  tpm: 10000000
-  rpd: 25
+gemma-3-27b-it:
+  rpm: 30
+  tpm: 15000
+  rpd: 14400
 
-imagen-4-fast-generate:
-  rpm: 1000
+# Free keyless text endpoint (text.pollinations.ai)
+# Anonymous tier is heavily rate-limited; keep RPM low to stay polite
+pollinations-text:
+  rpm: 3
   tpm: 10000000
-  rpd: 25
+  rpd: 100000
+
+# Image Models
+gemini-2.5-flash-image:
+  rpm: 10
+  tpm: 10000000
+  rpd: 100
 
 # Text-to-Speech Models
-gemini-3.1-flash-tts-preview:
-  rpm: 3
-  tpm: 10000
-  rpd: 10
-
 gemini-2.5-flash-preview-tts:
   rpm: 3
   tpm: 10000
-  rpd: 10
-
+  rpd: 15

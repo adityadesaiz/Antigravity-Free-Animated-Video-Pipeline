@@ -64,7 +64,7 @@ export default function QuotaMeter({ quotas, onRefresh, loading }) {
             <div className="absolute top-0 right-0 w-24 h-24 bg-indigo-500/10 rounded-full blur-2xl transform translate-x-4 -translate-y-4"></div>
             <div className="flex justify-between items-start mb-3">
               <div>
-                <span className="text-xs font-semibold uppercase tracking-wider text-indigo-400">Imagen 4 Pool</span>
+                <span className="text-xs font-semibold uppercase tracking-wider text-indigo-400">Image Gen Pool</span>
                 <h3 className="text-2xl font-bold text-slate-100 mt-1">
                   {imagenPool.remaining} <span className="text-sm font-normal text-slate-400">/ {imagenPool.limit} remaining</span>
                 </h3>
@@ -86,7 +86,7 @@ export default function QuotaMeter({ quotas, onRefresh, loading }) {
               </span>
             ) : (
               <span className="text-[11px] text-slate-400">
-                Pooled across Ultra, Standard, and Fast generators.
+                Free Gemini image generation, overflowing to Pollinations.ai.
               </span>
             )}
           </div>

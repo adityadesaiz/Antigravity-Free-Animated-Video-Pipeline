@@ -164,7 +164,7 @@ export default function VoiceSelector({
                   Enables expressive, human-like voice synthesis using Google's TTS models.
                 </p>
                 <span className="inline-block mt-2 text-[9px] font-mono text-indigo-400 bg-indigo-950/80 border border-indigo-900/50 px-2 py-0.5 rounded">
-                  Uses 1 of 10 remaining Gemini TTS credits today
+                  Requires GOOGLE_API_KEY · falls back to free edge-tts otherwise
                 </span>
               </div>
             </div>

@@ -1,15 +1,21 @@
 import os
+import sys
 import uuid
 import logging
 from pathlib import Path
 from typing import Optional
+
+# Allow running as `python3 main.py` from the backend/ directory
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import edge_tts
 from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from backend.config import PROJECTS_DIR, PORT, DEFAULT_LANGUAGE, DEFAULT_VOICE
+from backend.config import PROJECTS_DIR, PORT, DEFAULT_LANGUAGE, DEFAULT_VOICE, GOOGLE_API_KEY
 from backend.core.state_store import StateStore
 from backend.core.model_router import ModelRouter
 from backend.core.job_queue import JobQueue
@@ -360,46 +366,44 @@ async def get_voices():
 from fastapi.responses import StreamingResponse
 import io
 
+async def _edge_tts_preview_bytes(text: str, voice: str) -> bytes:
+    communicate = edge_tts.Communicate(text, voice)
+    audio_data = b""
+    async for chunk in communicate.stream():
+        if chunk["type"] == "audio":
+            audio_data += chunk["data"]
+    return audio_data
+
 @app.get("/api/voice-preview")
 async def voice_preview(voice: str, text: str, use_gemini: bool = False):
     try:
-        if use_gemini:
-            gemini_voice = "Puck"
-            if "Swara" in voice or "Madhur" in voice:
-                gemini_voice = "Kore"
-
-            model_used = "gemini-3.1-flash-tts"
-            if model_router.check_rpd_exhausted(model_used):
-                model_used = "gemini-2.5-flash-tts"
-
-            if model_router.check_rpd_exhausted(model_used):
-                # Fallback to edge-tts
-                communicate = edge_tts.Communicate(text, voice)
-                audio_data = b""
-                async for chunk in communicate.stream():
-                    if chunk["type"] == "audio":
-                        audio_data += chunk["data"]
-                return StreamingResponse(io.BytesIO(audio_data), media_type="audio/mp3")
+        model_used = "gemini-2.5-flash-preview-tts"
+        if use_gemini and GOOGLE_API_KEY and not model_router.check_rpd_exhausted(model_used):
+            gemini_voice = "Kore" if ("Swara" in voice or "Madhur" in voice) else "Puck"
 
             bucket = model_router.buckets.get(model_used)
             if bucket:
                 await bucket.acquire(300.0)
 
-            audio_bytes = await model_router.call_gemini_tts(text, model_used, gemini_voice)
+            pcm = await model_router.call_gemini_tts(text, model_used, gemini_voice)
             model_router.state_store.increment_quota(model_used, model_router.get_pacific_date_str())
-            return StreamingResponse(io.BytesIO(audio_bytes), media_type="audio/mp3")
-        else:
-            communicate = edge_tts.Communicate(text, voice)
-            audio_data = b""
-            async for chunk in communicate.stream():
-                if chunk["type"] == "audio":
-                    audio_data += chunk["data"]
-            return StreamingResponse(io.BytesIO(audio_data), media_type="audio/mp3")
+            # Gemini returns raw 24kHz 16-bit mono PCM; wrap in a WAV header so it plays
+            import struct
+            wav = (
+                b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt "
+                + struct.pack("<IHHIIHH", 16, 1, 1, 24000, 48000, 2, 16)
+                + b"data" + struct.pack("<I", len(pcm)) + pcm
+            )
+            return StreamingResponse(io.BytesIO(wav), media_type="audio/wav")
+
+        # Default / fallback: free edge-tts
+        audio_data = await _edge_tts_preview_bytes(text, voice)
+        return StreamingResponse(io.BytesIO(audio_data), media_type="audio/mp3")
     except Exception as e:
         logger.error(f"Voice preview failed: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("backend.main:app", host="0.0.0.0", port=PORT, reload=True)
+    uvicorn.run(app, host="0.0.0.0", port=PORT)
 

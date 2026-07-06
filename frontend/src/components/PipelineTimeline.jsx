@@ -11,7 +11,7 @@ const STAGE_LABELS = {
 };
 
 export default function PipelineTimeline({ stageStatus, currentStage, projectStatus, errorReason, resumeTime, metadata }) {
-  const stages = ['research', 'script', 'images', 'motion', 'audio', 'assembly'];
+  const stages = ['research', 'script', 'images', 'audio', 'motion', 'assembly'];
 
   const getStageStatus = (stage) => {
     return stageStatus[stage] || 'idle';

@@ -71,6 +71,33 @@ For each scene:
 Generate exactly {scene_count} chronological scenes. Output strict JSON matching the schema.
 """
 
+def build_fallback_script(topic: str, research_data: Dict[str, Any], scene_count: int, language: str) -> Dict[str, Any]:
+    """Last-resort script built from research facts without any LLM call."""
+    style_token = "cinematic photography, high detail, dramatic lighting, 35mm film grain"
+    facts = list(research_data.get("facts") or [])
+    hooks = research_data.get("hooks") or []
+
+    narrations = []
+    if hooks:
+        narrations.append(hooks[0])
+    narrations.extend(facts)
+    while len(narrations) < scene_count:
+        narrations.append(f"The story of {topic} continues to fascinate the world.")
+
+    animation_cycle = ["zoom_in", "pan_left", "zoom_out", "pan_right"]
+    scenes = []
+    for i in range(scene_count):
+        narration = " ".join(str(narrations[i]).split()[:25])
+        scenes.append({
+            "id": i,
+            "narration": narration,
+            "image_prompt": f"{topic}, {narration}, {style_token}",
+            "duration_s": 5,
+            "animation": animation_cycle[i % len(animation_cycle)]
+        })
+
+    return {"style_token": style_token, "language": language, "scenes": scenes}
+
 class ScriptService:
     def __init__(self, model_router: ModelRouter, state_store: StateStore):
         self.model_router = model_router
@@ -101,24 +128,32 @@ class ScriptService:
 
         sys_instruction = get_system_instruction(scene_count, language)
 
-        # Call text generation
-        response_text, model_used = await self.model_router.call_text_generation(
-            stage="script",
-            prompt=prompt,
-            system_instruction=sys_instruction,
-            response_schema=SCRIPT_SCHEMA
-        )
-
+        # Call text generation; if every model (including the free keyless
+        # fallback) fails, build a deterministic template script so the
+        # pipeline can still produce a video offline.
         try:
-            script_data = json.loads(response_text)
-        except json.JSONDecodeError:
-            logger.warning("Failed to parse direct JSON response. Trying to clean response text.")
-            cleaned = response_text.strip()
-            if cleaned.startswith("```json"):
-                cleaned = cleaned[7:]
-            if cleaned.endswith("```"):
-                cleaned = cleaned[:-3]
-            script_data = json.loads(cleaned.strip())
+            response_text, model_used = await self.model_router.call_text_generation(
+                stage="script",
+                prompt=prompt,
+                system_instruction=sys_instruction,
+                response_schema=SCRIPT_SCHEMA
+            )
+            try:
+                script_data = json.loads(response_text)
+            except json.JSONDecodeError:
+                logger.warning("Failed to parse direct JSON response. Trying to clean response text.")
+                cleaned = response_text.strip()
+                if cleaned.startswith("```json"):
+                    cleaned = cleaned[7:]
+                if cleaned.endswith("```"):
+                    cleaned = cleaned[:-3]
+                script_data = json.loads(cleaned.strip())
+            if not isinstance(script_data, dict) or not script_data.get("scenes"):
+                raise ValueError(f"Script response missing 'scenes': {str(script_data)[:200]}")
+        except Exception as e:
+            logger.error(f"All script models failed ({e}). Using offline template script.")
+            script_data = build_fallback_script(topic, research_data, scene_count, language)
+            model_used = "offline-template"
 
         # Validate structure
         if "scenes" not in script_data or not isinstance(script_data["scenes"], list):
@@ -126,13 +161,15 @@ class ScriptService:
 
         # Ensure we have the correct number of scenes and initialize placeholder assets
         scenes = script_data["scenes"]
+        animation_cycle = ["zoom_in", "pan_left", "zoom_out", "pan_right"]
         state_scenes = []
-        for s in scenes:
+        for i, s in enumerate(scenes):
             state_scenes.append({
                 "id": s.get("id"),
                 "narration": s.get("narration"),
                 "image_prompt": s.get("image_prompt"),
                 "duration_s": s.get("duration_s", 5),
+                "animation": s.get("animation") or animation_cycle[i % len(animation_cycle)],
                 "image_path": None,
                 "image_provider": None,
                 "audio_path": None,

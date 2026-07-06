@@ -6,28 +6,17 @@ import httpx
 from typing import Dict, Optional
 from pathlib import Path
 from backend.core.state_store import StateStore
-from backend.config import PROJECTS_DIR, VEO_ENABLED, REPLICATE_API_TOKEN, USE_AI_VIDEO
+from backend.core.media_tools import get_ffmpeg_exe
+from backend.config import PROJECTS_DIR, REPLICATE_API_TOKEN, USE_AI_VIDEO
 
 logger = logging.getLogger("MotionService")
-
-class VeoProvider:
-    def __init__(self, api_key: str):
-        self.api_key = api_key
-
-    async def generate_video(self, prompt: str) -> bytes:
-        # Placeholder / scaffolded for future enablement
-        raise NotImplementedError("Veo 3 generation is currently disabled (VEO_ENABLED=false).")
 
 class MotionService:
     def __init__(self, state_store: StateStore):
         self.state_store = state_store
 
     def _get_ffmpeg_exe(self) -> str:
-        custom_path = "/Users/Aditya/Antigravity/backend/bin/ffmpeg"
-        if os.path.exists(custom_path):
-            return custom_path
-        import imageio_ffmpeg
-        return imageio_ffmpeg.get_ffmpeg_exe()
+        return get_ffmpeg_exe()
 
     async def run(self, project_id: str) -> bool:
         state = self.state_store.get_project(project_id)
@@ -78,7 +67,7 @@ class MotionService:
 
         # Update stage status
         state["stage_status"]["motion"] = "completed"
-        state["current_stage"] = "audio"
+        state["current_stage"] = "assembly"
         self.state_store.update_project(project_id, state)
         logger.info(f"Motion stage completed for project {project_id}.")
         return True
@@ -150,13 +139,14 @@ class MotionService:
             with open(output_path, "wb") as out_f:
                 out_f.write(resp.content)
 
-    async def _generate_ken_burns_clip(self, image_path: str, scene_idx: int, duration: float, output_path: Path):
+    async def _generate_ken_burns_clip(self, image_path: str, scene_idx: int, duration: float, output_path: Path, animation_style: str = ""):
         fps = 30
         total_frames = int(duration * fps)
 
-        # Define 4 types of Ken Burns movements based on index
-        move_type = scene_idx % 4
-        
+        # Honor the script's chosen camera move; fall back to cycling by index
+        style_map = {"zoom_in": 0, "zoom_out": 1, "pan_left": 2, "pan_right": 3}
+        move_type = style_map.get(animation_style, scene_idx % 4)
+
         if move_type == 0:
             # Zoom In
             filter_expr = f"scale=2160:3840,zoompan=z='min(zoom+0.001,1.3)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={total_frames}:s=1080x1920:fps={fps}"
@@ -205,15 +195,16 @@ class MotionService:
                 logger.error(f"Parallax failed for scene {scene_idx}, falling back to Ken Burns: {e}")
                 await self._generate_ken_burns_clip(image_path, scene_idx, duration, output_path)
         else:
-            await self._generate_ken_burns_clip(image_path, scene_idx, duration, output_path)
+            await self._generate_ken_burns_clip(image_path, scene_idx, duration, output_path, animation_style)
 
     async def _generate_parallax_clip(self, image_path: str, scene_idx: int, duration: float, output_path: Path):
         logger.info(f"Generating Parallax clip for scene {scene_idx}...")
         
         def run_parallax():
             import os
-            import imageio_ffmpeg
-            os.environ["IMAGEIO_FFMPEG_EXE"] = imageio_ffmpeg.get_ffmpeg_exe()
+            # moviepy reads this env var; point it at our resolved binary so it
+            # works even when imageio-ffmpeg has no bundled download
+            os.environ["IMAGEIO_FFMPEG_EXE"] = get_ffmpeg_exe()
             
             import numpy as np
             import io

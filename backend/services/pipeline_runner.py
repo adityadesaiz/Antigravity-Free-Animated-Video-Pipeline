@@ -35,8 +35,10 @@ class PipelineRunner:
     async def execute_pipeline(self, project_id: str):
         logger.info(f"Pipeline runner started for project: {project_id}")
         
-        # Stages in sequence
-        stages = ["research", "script", "images", "motion", "audio", "assembly"]
+        # Stages in sequence. Audio runs BEFORE motion so each motion clip can
+        # match the real narration duration (otherwise -shortest in assembly
+        # truncates the voiceover mid-sentence).
+        stages = ["research", "script", "images", "audio", "motion", "assembly"]
         
         for stage in stages:
             state = self.state_store.get_project(project_id)
